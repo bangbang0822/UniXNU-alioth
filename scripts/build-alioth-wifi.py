@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
-"""Build drivers/AliothWifi into build/alioth-wifi/libAliothWifi.a.
+"""Build the QCA6390 board layer and ath11k objects into the kernel archive.
 
-The platform file is compiled with the kernel's own C++ recipe, so its flags match every other
-package object. The include paths are the two inputs the file needs outside the tree:
-ALIOTH_WIFI_SHARED (the Ath12kWifi checkout that carries include/nw_abi.h) and ALIOTH_WIFI_DIR
-(defaults to <tree>/drivers/AliothWifi; a plain checkout passes this repository's directory).
-
-The ath11k half is a separate archive: scripts/build-alioth-ath11k.py --archive produces it with
-the same clang, and scripts/build-xnu-4k-baseline.sh links both when this recipe is listed in
-board.toml [kernel].archives and CONFIG_XNU_NATIVE_ALIOTH_WIFI selects it. This recipe does not
-add itself to the build: the first MHI round does that after the call site exists.
+board.toml lists this recipe after the Adreno740 archive is created. The platform source is
+compiled with the kernel's C++ recipe. ALIOTH_WIFI_SHARED supplies Ath12kWifi's include/nw_abi.h;
+ALIOTH_LINUX supplies the Linux v7.0.14 source tree used by build-alioth-ath11k.py. With both
+inputs present, that script compiles the ath11k/MHI/QMI/QRTR objects and this recipe adds them and
+the board layer to the force-loaded build/adreno740/libAdreno740.a. The opt-in call site is in
+package/LegacyDisplayProbe.cpp and runs after alioth_pcie_init() when alioth-wifi=1 is set.
 """
 import json
 import os
