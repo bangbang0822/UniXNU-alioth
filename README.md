@@ -18,9 +18,11 @@ is verified; read <https://unixnu.com/zh/porting/records> for its levels.
 UFS root with `launchd` as PID 1, a stable lock screen, touch input and a published
 GPU device driving the staged Metal accelerator. The desktop draws on the
 `ipados27-gpu-parity` pin but stops at the client IOVA window: SpringBoard peaks at
-1727 MiB and slot 1 ends at 1706 MiB, so it loses its Metal device. No Wi-Fi: the
-QCA6390 is ath11k and the catalog's `Ath12kWifi` is ath12k, and PCIe step 10 takes
-the machine down at its first DBI access.
+1727 MiB and slot 1 ends at 1706 MiB, so it loses its Metal device. Wi-Fi is not
+operational: the PCIe link and QCA6390 enumeration are verified, but device capture
+`in32` stopped at MHI's `BHI_STATUS` poll after the BHI doorbell. The SMMU BYPASS
+change still needs a device capture; Wi-Fi scan, association and traffic remain
+unverified.
 
 `porting.toml` carries the per-area status and evidence; this paragraph is a
 summary of it, not a second source.
