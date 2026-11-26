@@ -216,11 +216,34 @@ jobs:
           ./unixnu defconfig alioth_defconfig -D ../device "${mesa[@]}"
           ./unixnu fetch -D ../device "${mesa[@]}"
           ./unixnu tree -D ../device "${mesa[@]}"
-          # build-alioth-wifi.py reads ALIOTH_WIFI_SHARED for Ath12kWifi's include/nw_abi.h.
-          # The feed directory only exists after fetch, so resolve it here into the env.
-          wifi=$(ls -d "$GITHUB_WORKSPACE"/UniXNU/out/feeds/Ath12kWifi-* | head -1)
-          [ -n "$wifi" ] || { echo '::error::Ath12kWifi was not fetched; is it still in [components] include?'; exit 1; }
+      - name: fetch locked alioth Wi-Fi sources
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          # build-alioth-wifi.py needs the feed's shared ABI and Linux ath11k/MHI sources.
+          # Fetch the exact revisions from tools/source-lock.json through the component's
+          # supported script; without ALIOTH_LINUX the recipe silently archives only its
+          # board layer, which is not a Wi-Fi driver build.
+          wifi=''
+          for candidate in "$GITHUB_WORKSPACE"/UniXNU/out/feeds/Ath12kWifi-*; do
+            [ -d "$candidate" ] || continue
+            if [ -n "$wifi" ]; then
+              echo '::error::multiple Ath12kWifi feed checkouts found'; exit 1
+            fi
+            wifi="$candidate"
+          done
+          if [ -z "$wifi" ]; then
+            echo '::error::Ath12kWifi was not fetched; is it still in [components] include?'
+            exit 1
+          fi
+          bash "$wifi/tools/fetch-sources.sh"
+          linux="$wifi/deps/linux"
+          [ -f "$linux/drivers/net/wireless/ath/ath11k/pci.c" ] || {
+            echo '::error::locked Linux ath11k sources are missing after fetch-sources.sh'; exit 1;
+          }
+          echo "Ath12kWifi Linux source: $(git -C "$linux" rev-parse HEAD)"
           echo "ALIOTH_WIFI_SHARED=$wifi" >> "$GITHUB_ENV"
+          echo "ALIOTH_LINUX=$linux" >> "$GITHUB_ENV"
       - name: adreno metal source
         # scripts/build-adreno-metal-bridge.py reads the bridge patches from
         # ROOT/drivers/AdrenoMetal/bridge/patches, builds ROOT/drivers/AdrenoMetal/bridge/NativeMetalBridge.rs
