@@ -218,6 +218,16 @@ jobs:
           ./unixnu tree -D ../device "${mesa[@]}"
       - name: fetch locked alioth Wi-Fi sources
         working-directory: UniXNU
+        env:
+          # git clone --sparse initializes cone mode, and the component's
+          # fetch-sources.py passes leading-slash path patterns to
+          # `sparse-checkout add`; cone mode rejects those with
+          # "specify directories rather than patterns". GIT_CONFIG_* is
+          # command-line configuration, so it wins over the clone's local
+          # core.sparseCheckoutCone=true without editing the component.
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: "core.sparseCheckoutCone"
+          GIT_CONFIG_VALUE_0: "false"
         run: |
           set -euo pipefail
           # build-alioth-wifi.py needs the feed's shared ABI and Linux ath11k/MHI sources.
