@@ -192,10 +192,11 @@ def pinned_headers(shared):
     shim keeps as they are. That output is authoritative, so run the component's own step instead
     of keeping a substitute here.
 
-    This recipe used to fall through to a hand-written list of fourteen headers that never
-    created netdevice_enums.h. The shim's lx_skb.h includes that synthesised header, so every
-    object then stopped on it: package run 46213931884 built its feed with fetch-sources.sh and
-    never pinned it, and all 40 objects failed at 'linux/netdevice_enums.h file not found'.
+    This recipe used to fall through to a hand-written list -- thirteen names plus the nine
+    ieee80211-*.h siblings, twenty-two links in all -- that never created netdevice_enums.h.
+    The shim's lx_skb.h includes that synthesised header, so every object then stopped on it:
+    package run 46213931884 built its feed with fetch-sources.sh and never pinned it, and all
+    40 objects failed at 'linux/netdevice_enums.h file not found'.
     """
     pinned = shared / 'out/pinned'
     if (pinned / 'linux/netdevice_enums.h').is_file():
