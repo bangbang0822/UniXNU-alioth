@@ -194,16 +194,17 @@ jobs:
         working-directory: device
       - name: mesa patch set
         # feeds.resolve hands each (kind, name) module to the first base that carries it, and the
-        # device repository is that first base: this repository's patches/mesa holds two board
-        # patches, so the tree's patches/mesa is those two files alone and the seventeen Mesa
-        # patches pinned by scripts/data/adreno-compiler-inputs.json are shadowed by the directory,
-        # not merged into it. The payload's runtime builder then stops at the first pinned patch it
-        # cannot open: patches/mesa/freedreno-tools-nir.patch.
+        # device repository is that first base: this repository's patches/mesa holds the board
+        # patches, so the tree's patches/mesa is those files alone and the 23 Mesa patches pinned by
+        # scripts/data/adreno-compiler-inputs.json are shadowed by the directory, not merged into it.
+        # The payload's runtime builder then stops at the first pinned patch it cannot open:
+        # patches/mesa/freedreno-tools-nir.patch.
         #
         # --local-module outranks every base, so point patch:mesa at the union of the two
         # directories for the duration of the run. Nothing else moves: patches/xnu stays this
         # repository's own series, which is what the kernel build already applies, and the extra
-        # board patches are the ones the Mesa sources are already patched with.
+        # board patches are the ones the Mesa sources are already patched with. The build kernel
+        # step appends the board patch it needs to the payload's recorded list.
         run: |
           set -euo pipefail
           union="$GITHUB_WORKSPACE/runtime/patches-mesa"
@@ -615,6 +616,35 @@ jobs:
         run: |
           set -euo pipefail
           mesa=(--local-module "patch:mesa=$UNIXNU_PATCH_MESA")
+          # The payload's Mesa source is brought to the recorded state by scripts/build-boot-runtime.py,
+          # which applies exactly the list in scripts/data/adreno-compiler-inputs.json and then has
+          # mesa_patch_identity reject any source change that list does not name. The list is
+          # tools-owned, so a board patch cannot be added to it in this repository; append it to the
+          # tools checkout's copy instead, for this run only. The edit has to be on this side: cli.py
+          # calls tree.assemble() before runtime.prepare(), and tree.assemble() copies scripts/ from
+          # the tools checkout into the tree with _copy_scripts, which overwrites a differing file, so
+          # an edit made in the assembled tree would be replaced before the payload builder read it.
+          # The same idiom already splices the HID recipe and the Adreno source list.
+          #
+          # The patch itself is board-owned (patches/mesa/), and it goes last so it applies after the
+          # recorded series: on this runner image, Mesa u_endian.h and disk_cache.h do not compile
+          # against the Xcode 26.6 / iPhoneOS 26.5 SDK (run 46272778565 carries both logs).
+          patch=patches/mesa/darwin-sdk-endian-and-dladdr.patch
+          # The value stays tree-relative, because build-boot-runtime.py joins it to ROOT. The guard
+          # has to test the device repository's copy: this step runs in the tools checkout, which
+          # holds the 23 recorded patches and never this one. The union module is what puts it in
+          # tree/patches/mesa, so check the file the union step copied from.
+          test -f "../device/$patch" || { echo "::error::missing board Mesa patch: $patch"; exit 1; }
+          python3 - "$patch" <<'SPLICE'
+          import json, pathlib, sys
+          patch = sys.argv[1]
+          path = pathlib.Path('scripts/data/adreno-compiler-inputs.json')
+          data = json.loads(path.read_text())
+          if patch not in data['patches']:
+              data['patches'].append(patch)
+              path.write_text(json.dumps(data, indent=2) + '\n')
+          print('recorded Mesa patches:', len(data['patches']), '| last:', data['patches'][-1])
+          SPLICE
           # --init-data only reaches scripts/unixnu/runtime.py when the same invocation also has
           # a payload step: cli.py:169 calls runtime.prepare() only if 'payload' or 'runtime' is
           # in the step list, and runtime.py refuses --init-data unless a kernel build is in it

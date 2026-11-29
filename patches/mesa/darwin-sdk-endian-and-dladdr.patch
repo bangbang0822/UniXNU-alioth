@@ -1,0 +1,35 @@
+diff --git a/src/util/disk_cache.h b/src/util/disk_cache.h
+index 94681b7..e315271 100644
+--- a/src/util/disk_cache.h
++++ b/src/util/disk_cache.h
+@@ -25,6 +25,13 @@
+ #define DISK_CACHE_H
+ 
+ #ifdef HAVE_DLFCN_H
++/* mesa compiles with -std=c11, which makes Apple's dlfcn.h expose only the ANSI level and
++ * hide Dl_info and dladdr behind __DARWIN_C_FULL. meson's has_function('dladdr') check runs
++ * without that flag, so HAVE_DLADDR is defined while the declarations are not visible. Ask
++ * for the full Darwin level before the first system header is reached. */
++#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
++#define _DARWIN_C_SOURCE 1
++#endif
+ #include <dlfcn.h>
+ #include <stdio.h>
+ #include "util/build_id.h"
+diff --git a/src/util/u_endian.h b/src/util/u_endian.h
+index fd78642..81b9c4e 100644
+--- a/src/util/u_endian.h
++++ b/src/util/u_endian.h
+@@ -27,7 +27,11 @@
+ #ifndef U_ENDIAN_H
+ #define U_ENDIAN_H
+ 
+-#ifdef HAVE_ENDIAN_H
++/* Apple's SDK now ships an endian.h that meson accepts with has_header(), but it does not
++ * define the glibc-style __BYTE_ORDER/__LITTLE_ENDIAN pair this branch tests, and taking the
++ * branch also skips the __APPLE__ branch below that reads machine/endian.h. Keep Apple on the
++ * branch written for it. */
++#if defined(HAVE_ENDIAN_H) && !defined(__APPLE__)
+ #include <endian.h>
+ 
+ /* glibc */
