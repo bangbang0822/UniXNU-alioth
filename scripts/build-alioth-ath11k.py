@@ -184,7 +184,36 @@ static void ath11k_mhi_op_write_reg(struct mhi_controller *mhi_cntrl,
     (gen / 'mac.c').write_text(ath_mac)
 
 
-def patch_shared(shared, out, linux, pinned):
+def pinned_headers(shared):
+    """Return the feed's pinned include directory, pinning the checkout when it is absent.
+
+    The component generates out/pinned with tools/pin-headers.sh: it synthesises
+    linux/netdevice_enums.h from the Linux tree's netdevice.h and links the public headers the
+    shim keeps as they are. That output is authoritative, so run the component's own step instead
+    of keeping a substitute here.
+
+    This recipe used to fall through to a hand-written list of fourteen headers that never
+    created netdevice_enums.h. The shim's lx_skb.h includes that synthesised header, so every
+    object then stopped on it: package run 46213931884 built its feed with fetch-sources.sh and
+    never pinned it, and all 40 objects failed at 'linux/netdevice_enums.h file not found'.
+    """
+    pinned = shared / 'out/pinned'
+    if (pinned / 'linux/netdevice_enums.h').is_file():
+        return pinned
+    pin = shared / 'tools/pin-headers.sh'
+    if not pin.is_file():
+        raise SystemExit('Ath12kWifi headers are not pinned and ' + str(pin) + ' is absent')
+    result = subprocess.run(['bash', str(pin)], capture_output=True, text=True)
+    if result.returncode:
+        raise SystemExit('tools/pin-headers.sh failed:\n'
+                         + (result.stderr or result.stdout)[-2000:])
+    if not (pinned / 'linux/netdevice_enums.h').is_file():
+        raise SystemExit('tools/pin-headers.sh did not produce '
+                         + str(pinned / 'linux/netdevice_enums.h'))
+    return pinned
+
+
+def patch_shared(shared, out, pinned):
     mac = (shared / 'src/nw_mac80211.c').read_text()
     mac += r"""
 /* Linux ath11k still uses these mac80211 APIs; the shared station has one
@@ -229,26 +258,6 @@ void ieee80211_queue_work(struct ieee80211_hw *hw, struct work_struct *work) { i
         '  g_ops->link_info_changed(g_hw, g_vif, &g_vif->bss_conf, BSS_CHANGED_BASIC_RATES);\n' + assign)
     (out / 'nw_sta_alioth.c').write_text(sta)
     (out / 'lx_rt_alioth.c').write_text(adapt_dispatcher_timers((shared / 'shim/src/lx_rt.c').read_text()))
-    if (shared / 'out/pinned/linux/netdevice_enums.h').is_file():
-        return
-    pinned.mkdir(exist_ok=True)
-    inputs = {'linux/mhi.h': 'linux/mhi.h', 'linux/ieee80211.h': 'linux/ieee80211.h',
-              'linux/soc/qcom/qmi.h': 'linux/soc/qcom/qmi.h', 'net/cfg80211.h': 'net/cfg80211.h',
-              'net/regulatory.h': 'net/regulatory.h', 'net/codel.h': 'net/codel.h',
-              'net/ieee80211_radiotap.h': 'net/ieee80211_radiotap.h',
-              'linux/nl80211.h': 'uapi/linux/nl80211.h', 'linux/rfkill.h': 'uapi/linux/rfkill.h',
-              'uapi/linux/rfkill.h': 'uapi/linux/rfkill.h', 'net/mac80211.real.h': 'net/mac80211.h',
-              'linux/kconfig.h': 'linux/kconfig.h', 'linux/sizes.h': 'linux/sizes.h'}
-    inputs.update({str(f.relative_to(linux / 'include')): str(f.relative_to(linux / 'include'))
-                   for f in (linux / 'include/linux').glob('ieee80211-*.h')})
-    for target, name in inputs.items():
-        src = linux / 'include' / name
-        if not src.is_file():
-            raise SystemExit('Missing Linux public header: ' + str(src))
-        dest = pinned / target
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.unlink(missing_ok=True)
-        dest.symlink_to(src)
 
 
 def patch_mhi_boot(source):
@@ -342,13 +351,8 @@ def main():
     gen = out / 'ath11k'
     gen.mkdir(exist_ok=True)
     patch_ath11k(source, gen)
-    # The component generates out/pinned with tools/pin-headers.sh (it synthesises
-    # linux/netdevice_enums.h from netdevice.h and links the public headers the shim keeps as they
-    # are). Its own output is authoritative; fall back to the hand list only when it is absent.
-    pinned = shared / 'out/pinned'
-    if not (pinned / 'linux/netdevice_enums.h').is_file():
-        pinned = out / 'pinned'
-    patch_shared(shared, out, linux, pinned)
+    pinned = pinned_headers(shared)
+    patch_shared(shared, out, pinned)
     mhi = out / 'mhi'
     mhi.mkdir(exist_ok=True)
     for target, link in [(n + '.c', n + '.c') for n in MHI] + [('internal.h', 'internal.h')]:
