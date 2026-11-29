@@ -25,8 +25,14 @@ on:
         default: "17"
       runner:
         # macos-26 hosts the newest Xcode but has been the smaller pool twice tonight: runs sat
-        # queued for fifteen minutes and were cancelled before a step ran. macos-15 is the same
-        # arm64 host with an older Xcode, which is enough for every target this pipeline builds.
+        # queued for fifteen minutes and were cancelled before a step ran.
+        #
+        # Measured 2026-11-29: macos-15 is NOT a drop-in fallback for this board. Its Xcode clang
+        # rejects a flag scripts/build-arm-driver.py passes unconditionally, so the bootstrap pass
+        # of run 46250325675 stopped at component-ArmDTPlatform with "unknown warning option
+        # '-Wno-unnecessary-virtual-specifier'" (that option is clang 17 and later) after the XNU
+        # pass itself linked. macos-14 is older again. Keep the option for a future tools checkout
+        # that stops passing the flag, but do not expect a green run from it today.
         description: "Hosted macOS image"
         type: choice
         options: ["macos-26", "macos-15", "macos-14"]
@@ -654,12 +660,20 @@ jobs:
         # output: the Mesa build prints "Build failed; see ...mesa-tu-ios-build.log" and leaves the
         # compiler error in that file, which is on the runner and gone with it. Upload them on any
         # failure so the next diagnosis starts from the real message.
+        #
+        # upload-artifact@v4 skips dot-prefixed paths unless include-hidden-files is set, and both
+        # files this step exists for live under one: scripts/build-turnip-darwin.py sets
+        # LOGS = ROOT / '.cache', so tree/.cache/mesa-tu-ios-configure.log and
+        # tree/.cache/mesa-tu-ios-build.log matched the pattern below but were never uploaded. A
+        # failed payload run therefore reached the next reader as "Build failed; see <path>" with
+        # that path absent from the artifact. Keep the pattern and lift the exclusion.
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: build-logs-${{ inputs.os }}
           retention-days: 2
           if-no-files-found: warn
+          include-hidden-files: true
           path: |
             UniXNU/out/alioth/*/*/logs/*.log
             UniXNU/out/alioth/*/*/tree/.cache/*.log
