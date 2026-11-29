@@ -246,6 +246,22 @@ jobs:
             echo '::error::Ath12kWifi was not fetched; is it still in [components] include?'
             exit 1
           fi
+          # The component clones FreeBSD at the releng/15.1 tip and compares HEAD
+          # with the lock. That branch has moved past the locked commit, so the
+          # component stops before sparse checkout. Seed the exact locked commit
+          # here with a non-cone sparse checkout; the component's resolve() then
+          # accepts it and imports only the locked paths.
+          freebsd="$wifi/deps/freebsd"
+          if [ ! -d "$freebsd/.git" ]; then
+            freebsd_commit=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["freebsd"]["commit"])' "$wifi/tools/source-lock.json")
+            rm -rf "$freebsd"
+            mkdir -p "$wifi/deps"
+            git init -q "$freebsd"
+            git -C "$freebsd" fetch --depth 1 --filter=blob:none --no-tags \
+              https://git.freebsd.org/src.git "$freebsd_commit"
+            git -C "$freebsd" sparse-checkout init --no-cone
+            git -C "$freebsd" checkout --detach FETCH_HEAD
+          fi
           bash "$wifi/tools/fetch-sources.sh"
           linux="$wifi/deps/linux"
           [ -f "$linux/drivers/net/wireless/ath/ath11k/pci.c" ] || {
